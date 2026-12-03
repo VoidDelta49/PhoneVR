@@ -1,1 +1,22 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        // cardboard-sdk.aar, built by prepare-alvr-deps.sh
+        flatDir {
+            dirs 'cardboard'
+        }
+    }
+}
+
+rootProject.name = 'PhoneVR'
 include ':app'

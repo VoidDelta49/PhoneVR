@@ -5,9 +5,9 @@ env:
   PROJECT_NAME: PhoneVR
 
   GRADLE_DIR: code/mobile/android/PhoneVR
-  ORG_FULL: PhoneVR-Developers/PhoneVR
 
 permissions:
+  contents: read
   checks: write
   pull-requests: write
 
@@ -20,9 +20,9 @@ on:
     types: [ok-to-test-command]
   workflow_dispatch:
 
-# defaults:
-#   run:
-#     working-directory: code/mobile/android/PhoneVR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.client_payload.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   Build_APK:
@@ -36,7 +36,7 @@ jobs:
           submodules: 'true'
 
       - name: Install LLVM and Clang
-        uses: KyleMayes/install-llvm-action@v1
+        uses: KyleMayes/install-llvm-action@v2
         with:
           version: "16.0.0"
 
@@ -46,14 +46,12 @@ jobs:
           clang-format --version
           make format-check
 
-      # Set Current Date As Env Variable
-      - name: Set current date as env variable
+      - name: Set artifact name variables
         id: vars
         shell: bash
         run: |
-          echo "date_today=$(date +'%Y-%m-%d')" >> "$GITHUB_ENV"
-          echo "##[set-output name=branch;]$(echo ${GITHUB_REF#refs/heads/})"
-          echo "::set-output name=sha_short::$(git rev-parse --short HEAD)"
+          echo "date_today=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+          echo "sha_short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set Up JDK
         uses: actions/setup-java@v4
@@ -61,63 +59,41 @@ jobs:
           distribution: 'oracle'
           java-version: '17'
            
-      # Only for Testing github-actions
-      - uses: actions-rs/toolchain@v1
-        if: ${{ github.event.pull_request.head.repo.full_name != '${{ env.ORG_FULL }}' }} # Only run if not on master repo
-        with:
-          profile: minimal
-          toolchain: stable
-          override: true
-          components: clippy
+      - uses: dtolnay/rust-toolchain@stable
+
       - uses: Swatinem/rust-cache@v2
-        if: ${{ github.event.pull_request.head.repo.full_name != '${{ env.ORG_FULL }}' }} # Only run if not on master repo
         with:
           cache-on-failure: true
-          workspaces: ${{env.GRADLE_DIR}}/ALVR/
-      
-      - uses: gradle/gradle-build-action@v3
-        if: ${{ github.event.pull_request.head.repo.full_name != '${{ env.ORG_FULL }}' }} # Only run if not on master repo
-        with:
-          build-root-directory: ${{env.GRADLE_DIR}}
-          cache-read-only: ${{ false }}
+          workspaces: ${{ env.GRADLE_DIR }}/ALVR/
+
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare deps
-        run: |
-          cd code/mobile/android/PhoneVR
-          chmod +x prepare-alvr-deps.sh
-          bash prepare-alvr-deps.sh
+        working-directory: ${{ env.GRADLE_DIR }}
+        run: bash prepare-alvr-deps.sh
 
-      - name: Change gradle wrapper permissions
-        run: |
-          cd code/mobile/android/PhoneVR
-          chmod +x ./gradlew
+      - name: Build debug APK
+        working-directory: ${{ env.GRADLE_DIR }}
+        run: ./gradlew :${{ env.MAIN_PROJECT_MODULE }}:assembleDebug --warning-mode=all --stacktrace
 
-      # Create APK Debug
-      - name: Build apk debug project (APK)
-        run:  |
-          cd code/mobile/android/PhoneVR
-          ./gradlew :${{ env.MAIN_PROJECT_MODULE }}:assembleDebug --warning-mode=all --stacktrace -Dorg.gradle.java.home=${{env.JAVA_HOME}}
-
-      # Create APK Release
-      - name: Build apk release project (APK)
+      - name: Build release APK
+        working-directory: ${{ env.GRADLE_DIR }}
         env:
           Key: ${{ secrets.KEY }}
           Store: ${{ secrets.STORE }}
-        run:  |
-          cd code/mobile/android/PhoneVR
-          ./gradlew :${{ env.MAIN_PROJECT_MODULE }}:assembleRelease --warning-mode=all --stacktrace -Dorg.gradle.java.home=${{env.JAVA_HOME}}
+        run: ./gradlew :${{ env.MAIN_PROJECT_MODULE }}:assembleRelease --warning-mode=all --stacktrace
 
-      - name: Upload APK Debug
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.PROJECT_NAME }}-debug-${{ steps.vars.outputs.sha_short }}-${{ env.date_today }} APK
-          path: ${{env.GRADLE_DIR}}/${{ env.MAIN_PROJECT_MODULE }}/build/outputs/apk/debug/
+          name: ${{ env.PROJECT_NAME }}-debug-${{ steps.vars.outputs.sha_short }}-${{ steps.vars.outputs.date_today }} APK
+          path: ${{ env.GRADLE_DIR }}/${{ env.MAIN_PROJECT_MODULE }}/build/outputs/apk/debug/
 
-      - name: Upload APK Release
+      - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.PROJECT_NAME }}-${{ steps.vars.outputs.sha_short }}-${{ env.date_today }} APK
-          path: ${{env.GRADLE_DIR}}/${{ env.MAIN_PROJECT_MODULE }}/build/outputs/apk/release/
+          name: ${{ env.PROJECT_NAME }}-${{ steps.vars.outputs.sha_short }}-${{ steps.vars.outputs.date_today }} APK
+          path: ${{ env.GRADLE_DIR }}/${{ env.MAIN_PROJECT_MODULE }}/build/outputs/apk/release/
 
       - name: Upload Build outputs on failure
         if: failure()
@@ -177,19 +153,6 @@ jobs:
           ref: 'refs/pull/${{ github.event.client_payload.pull_request.number }}/merge'
           submodules: 'true'
 
-      # - name: Test
-      #   run: |
-      #     cat $GITHUB_ENV
-      #     cat $GITHUB_PATH
-      #     echo $GITHUB_ENV
-      #     echo $GITHUB_PATH
-      #     echo $PATH
-      #     echo "ANDROID_NDK=/Users/runner/Library/Android/sdk/ndk/25.2.9519653" >> $GITHUB_ENV
-      #     echo "ANDROID_NDK_HOME=/Users/runner/Library/Android/sdk/ndk/25.2.9519653" >> $GITHUB_ENV
-      #     echo "ANDROID_NDK_LATEST_HOME=/Users/runner/Library/Android/sdk/ndk/25.2.9519653" >> $GITHUB_ENV
-      #     echo "ANDROID_NDK_ROOT=/Users/runner/Library/Android/sdk/ndk/25.2.9519653" >> $GITHUB_ENV
-      #     echo $PATH
-      
       - name: Set Up JDK
         uses: actions/setup-java@v4
         with:
@@ -205,25 +168,14 @@ jobs:
         with:
           packages: 'platforms;android-30'
 
-      # Only for Testing github-actions
-      - uses: actions-rs/toolchain@v1
-        if: ${{ github.event.pull_request.head.repo.full_name != '${{ env.ORG_FULL }}' }} # Only run if not on master repo
-        with:
-          profile: minimal
-          toolchain: stable
-          override: true
-          components: clippy
+      - uses: dtolnay/rust-toolchain@stable
+
       - uses: Swatinem/rust-cache@v2
-        if: ${{ github.event.pull_request.head.repo.full_name != '${{ env.ORG_FULL }}' }} # Only run if not on master repo
         with:
           cache-on-failure: true
-          workspaces: ${{env.GRADLE_DIR}}/ALVR/
-      
-      - uses: gradle/gradle-build-action@v3
-        if: ${{ github.event.pull_request.head.repo.full_name != '${{ env.ORG_FULL }}' }} # Only run if not on master repo
-        with:
-          build-root-directory: ${{env.GRADLE_DIR}}
-          cache-read-only: ${{ false }}
+          workspaces: ${{ env.GRADLE_DIR }}/ALVR/
+
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: AVD cache
         uses: actions/cache@v4
@@ -255,57 +207,26 @@ jobs:
             script: echo "Generated AVD snapshot for caching."
       
       - name: Prepare deps
-        shell: bash
-        run: |          
-          ls -alh
-          cd code/mobile/android/PhoneVR
-          chmod +x prepare-alvr-deps.sh
-
-          sudo apt update
-          sudo apt install libclang-dev
-
+        working-directory: ${{ env.GRADLE_DIR }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
           bash prepare-alvr-deps.sh
 
-      - name: Change gradle wrapper permissions
-        run: |
-          echo "GLESDynamicVersion = on" >> ~/.android/advancedFeatures.ini # OpenGL3 Support on AVDs
-          cat ~/.android/advancedFeatures.ini
+      - name: Enable OpenGL ES 3 on AVDs
+        run: echo "GLESDynamicVersion = on" >> ~/.android/advancedFeatures.ini
 
-          cd code/mobile/android/PhoneVR
-          chmod +x ./gradlew
-          ls -alh
-          ls -alh app
-      
-      # Cache APK gradle tasks
-      - name: Build apk debug project (APK)
-        run:  |
-          cd code/mobile/android/PhoneVR
-          ./gradlew :${{ env.MAIN_PROJECT_MODULE }}:assembleDebug --warning-mode=all --stacktrace -Dorg.gradle.java.home=${{env.JAVA_HOME}}
+      - name: Build debug APK
+        working-directory: ${{ env.GRADLE_DIR }}
+        run: ./gradlew :${{ env.MAIN_PROJECT_MODULE }}:assembleDebug --warning-mode=all --stacktrace
 
       - name: Start PVR ADB-Telnet Server
-        working-directory: ${{env.GRADLE_DIR}}/app/src/androidTest/java/viritualisres/phonevr/utils/
+        working-directory: ${{ env.GRADLE_DIR }}/app/src/androidTest/java/viritualisres/phonevr/utils/
         run: |
-          export ANDROID_SDK_ROOT=~/Library/Android/sdk
-
           adb version
-
-          chmod +x pvr-adb-telnet.sh
           bash pvr-adb-telnet.sh >> log.txt 2>&1 &
 
-      # - name: Install recorder and record session
-      #   env:
-      #     SUFFIX: ${{ matrix.api-level }}
-      #   run: |
-      #     # brew install glfw3
-      #     # brew install glew
-      #     # brew install glxinfo
-
-      #     # glxinfo | grep -i opengl
-
-      #     brew install ffmpeg
-      #     ffmpeg -f avfoundation -i 0 -t 840 out_API$SUFFIX.mov &
-
-      ## Run tests with some redundancy - 5 Checks
+      # Run tests with some redundancy (up to 5 attempts)
       - name: Run tests
         uses: Wandalen/wretry.action@v3.7.3
         with: 
@@ -327,13 +248,10 @@ jobs:
               ./gradlew :app:uninstallAll
               
               adb shell "logcat -b all -v color" &
-              ./gradlew connectedCheck --warning-mode=all --stacktrace -Dorg.gradle.java.home=${{env.JAVA_HOME}}
-              # adb logcat -b all > logcat.log
+              ./gradlew connectedCheck --warning-mode=all --stacktrace
 
               trap 'kill $(jobs -pr)' INT TERM EXIT
 
-              # adb bugreport bugreport.zip # hangs indef here
-           
       - name: Shutdown PVR ADB-Telnet Server and log
         working-directory: ${{env.GRADLE_DIR}}/app/src/androidTest/java/viritualisres/phonevr/utils/
         if: always()
@@ -351,13 +269,10 @@ jobs:
             **/app/build/reports
             **/app/build/test-results
             **/app/build/outputs/androidTest-results
-            ${{env.GRADLE_DIR}}/logcat.log
-            ./*.mov
-            ${{env.GRADLE_DIR}}/bugreport.zip
       
       # app\build\outputs\androidTest-results\connected\TEST-GPlay_Pixel_2_API_30(AVD) - 11-_app-.xml
       - name: Publish Test Results in Comment
-        uses: EnricoMi/publish-unit-test-result-action/macos@v2
+        uses: EnricoMi/publish-unit-test-result-action/linux@v2
         # if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && always()
         if: github.event_name == 'pull_request' && always()
         with:
@@ -369,7 +284,7 @@ jobs:
             code/mobile/android/PhoneVR/app/build/outputs/androidTest-results/**/TEST-*.xml
       
       - name: Publish Test Results in Comment (Signed)
-        uses: EnricoMi/publish-unit-test-result-action/macos@v2
+        uses: EnricoMi/publish-unit-test-result-action/linux@v2
         if: |
           github.event_name == 'repository_dispatch' &&
           github.event.client_payload.slash_command.args.named.sha != '' &&
@@ -428,10 +343,6 @@ jobs:
           echo "# 📷 Screenshots of tests:" >> comment.md
           echo "" >> comment.md
 
-          # ls -alh
-          # ls -alh app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected/
-          # stat 'app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected/Pixel_2(AVD) - 11/InitActivityTest_saveDeviceScreenBitmap.png'
-
           # for each AVD Image
           for ss_test_avd in app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected/*; do 
 
@@ -476,7 +387,7 @@ jobs:
           echo "" >> comment.md
           echo "###### For commit $sha" >> comment.md
       
-      - name: Publish Screehnshots - Update or Create Comment
+      - name: Publish Screenshots - Update or Create Comment
         if: github.event_name == 'pull_request' && always()
         uses: peter-evans/create-or-update-comment@v4
         with:
@@ -485,7 +396,7 @@ jobs:
           edit-mode: replace
           issue-number: ${{ github.event.number }}
       
-      - name: Publish Screehnshots - Update or Create Comment (Signed)
+      - name: Publish Screenshots - Update or Create Comment (Signed)
         if: |
           github.event_name == 'repository_dispatch' &&
           github.event.client_payload.slash_command.args.named.sha != '' &&
@@ -531,7 +442,7 @@ jobs:
             const check = checks.check_runs.filter(c => c.name === process.env.job);
             console.log(check);
             console.log("job: " + process.env.job);
-            if( check ) {
+            if (check.length > 0) {
               const { data: result } = await github.rest.checks.update({
                 ...context.repo,
                 check_run_id: check[0].id,
