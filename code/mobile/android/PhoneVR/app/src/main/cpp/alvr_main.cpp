@@ -52,11 +52,16 @@ struct NativeContext {
     EGLDisplay eglDisplay = EGL_NO_DISPLAY;
     EGLSurface eglSurface = EGL_NO_SURFACE;
     EGLContext eglContext = EGL_NO_CONTEXT;
+    // ALVR's own (wgpu) context and the surface it was created with, used to fence its rendering.
+    EGLContext alvrEglContext = EGL_NO_CONTEXT;
+    EGLSurface alvrEglSurface = EGL_NO_SURFACE;
     bool alvrGlInitialized = false;
 
     bool running = false;
-    // Written by the render thread, read by inputThread.
-    std::atomic<bool> streaming{false};
+    // Only accessed by the render thread.
+    bool streaming = false;
+    // Controls inputThread; written by the render thread and by pauseNative() on the UI thread.
+    std::atomic<bool> trackingRunning{false};
     std::thread inputThread;
 
     // Une one texture per eye, no need for swapchains.
@@ -102,6 +107,41 @@ void restoreAppEglContext() {
         call;                                                                                      \
         restoreAppEglContext();                                                                    \
     } while (0)
+
+// Makes PhoneVR's context wait until ALVR's rendering into the shared textures has completed.
+// Switching contexts only flushes ALVR's commands; the GL ES spec ("Propagating Changes to
+// Objects") only guarantees that changes made in one context are visible in another once they are
+// complete. Must be called after alvr_render_*_opengl() and before the textures are sampled.
+void waitForAlvrRendering() {
+    if (CTX.alvrEglContext == EGL_NO_CONTEXT || CTX.eglContext == EGL_NO_CONTEXT) {
+        return;
+    }
+    if (!eglMakeCurrent(
+            CTX.eglDisplay, CTX.alvrEglSurface, CTX.alvrEglSurface, CTX.alvrEglContext)) {
+        error("eglMakeCurrent (ALVR context) failed: 0x%x", eglGetError());
+        restoreAppEglContext();
+        return;
+    }
+    // Sync objects are shared between contexts of the same share group.
+    GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glFlush();
+    restoreAppEglContext();
+    if (fence != nullptr) {
+        glWaitSync(fence, 0, GL_TIMEOUT_IGNORED);
+        glDeleteSync(fence);
+    } else {
+        error("glFenceSync failed: 0x%x", glGetError());
+    }
+}
+
+// Logs a long string in pieces, since log lines are truncated (see utils.h and logcat limits).
+void infoLong(const char *prefix, const std::string &text) {
+    const size_t CHUNK = 800;
+    const size_t parts = std::max<size_t>(1, (text.size() + CHUNK - 1) / CHUNK);
+    for (size_t i = 0; i < parts; i++) {
+        info("%s [%zu/%zu]: %s", prefix, i + 1, parts, text.substr(i * CHUNK, CHUNK).c_str());
+    }
+}
 
 // Inverse unit quaternion
 AlvrQuat inverseQuat(AlvrQuat q) { return {-q.x, -q.y, -q.z, q.w}; }
@@ -209,8 +249,8 @@ void inputThread() {
     const auto interval =
         std::chrono::nanoseconds((uint64_t) (1e9 / refreshRate / TRACKING_SAMPLES_PER_FRAME));
 
-    info("inputThread: thread staring...");
-    while (CTX.streaming) {
+    info("inputThread: thread starting...");
+    while (CTX.trackingRunning) {
         auto pollTimestampNs = GetBootTimeNano();
         AlvrDeviceMotion headMotion = getHeadMotion(pollTimestampNs);
 
@@ -262,7 +302,7 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_initia
 }
 
 void stopInputThread() {
-    CTX.streaming = false;
+    CTX.trackingRunning = false;
     if (CTX.inputThread.joinable()) {
         CTX.inputThread.join();
     }
@@ -290,6 +330,7 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_destro
     }
 }
 
+// Called before GLSurfaceView.onResume(), so the render thread is not running yet.
 extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_resumeNative(JNIEnv *,
                                                                                        jobject) {
     CardboardHeadTracker_resume(CTX.headTracker);
@@ -309,8 +350,14 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_resume
     alvr_resume();
 }
 
+// Called after GLSurfaceView.onPause(), so the render thread is not running.
 extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_pauseNative(JNIEnv *,
                                                                                       jobject) {
+    // Stop sending tracking from the paused head tracker. alvr_pause() disconnects and queues
+    // ALVR_EVENT_STREAMING_STOPPED, which the render thread handles after resuming; the input
+    // thread is restarted on the next ALVR_EVENT_STREAMING_STARTED.
+    stopInputThread();
+
     alvr_pause();
 
     if (CTX.running) {
@@ -346,11 +393,15 @@ Java_viritualisres_phonevr_ALVRActivity_surfaceCreatedNative(JNIEnv *, jobject) 
         eglDestroyContext(CTX.eglDisplay, CTX.eglContext);
         CTX.eglContext = EGL_NO_CONTEXT;
     }
+    CTX.alvrEglContext = EGL_NO_CONTEXT;
+    CTX.alvrEglSurface = EGL_NO_SURFACE;
 
     // ALVR creates its own context and leaves it current.
     alvr_initialize_opengl();
     CTX.alvrGlInitialized = true;
     EGLContext alvrContext = eglGetCurrentContext();
+    CTX.alvrEglContext = alvrContext;
+    CTX.alvrEglSurface = eglGetCurrentSurface(EGL_DRAW);
     if (eglGetCurrentDisplay() != display) {
         error("ALVR uses a different EGL display than GLSurfaceView");
     }
@@ -408,16 +459,17 @@ void deleteTextures(GLuint textures[2]) {
     textures[0] = textures[1] = 0;
 }
 
-// Fills the foveated encoding fields of `config` from the server settings.
+// Fills the foveated encoding fields of `config` from the server settings. Never throws: invalid
+// settings disable foveation.
 void readFoveationSettings(AlvrStreamConfig &config) {
     config.enable_foveation = false;
 
-    const auto &video = CTX.settings["video"];
-    if (video.is_null()) {
-        error("settings_json doesn't have a video key");
+    const json video = CTX.settings.is_object() ? CTX.settings.value("video", json()) : json();
+    if (!video.is_object()) {
+        error("settings_json doesn't have a video object");
         return;
     }
-    const auto &foveation = video["foveated_encoding"];
+    const json foveation = video.value("foveated_encoding", json());
     if (foveation.is_null()) {
         error("settings_json doesn't have a video.foveated_encoding key");
         return;
@@ -429,14 +481,18 @@ void readFoveationSettings(AlvrStreamConfig &config) {
         info("foveated_encoding is Disabled");
         return;
     }
-    const auto &enabled = foveation["Enabled"];
-    config.enable_foveation = true;
-    config.foveation_center_size_x = enabled["center_size_x"];
-    config.foveation_center_size_y = enabled["center_size_y"];
-    config.foveation_center_shift_x = enabled["center_shift_x"];
-    config.foveation_center_shift_y = enabled["center_shift_y"];
-    config.foveation_edge_ratio_x = enabled["edge_ratio_x"];
-    config.foveation_edge_ratio_y = enabled["edge_ratio_y"];
+    try {
+        const auto &enabled = foveation.at("Enabled");
+        config.foveation_center_size_x = enabled.at("center_size_x").get<float>();
+        config.foveation_center_size_y = enabled.at("center_size_y").get<float>();
+        config.foveation_center_shift_x = enabled.at("center_shift_x").get<float>();
+        config.foveation_center_shift_y = enabled.at("center_shift_y").get<float>();
+        config.foveation_edge_ratio_x = enabled.at("edge_ratio_x").get<float>();
+        config.foveation_edge_ratio_y = enabled.at("edge_ratio_y").get<float>();
+        config.enable_foveation = true;
+    } catch (const json::exception &e) {
+        error("Invalid foveated_encoding settings, disabling foveation: %s", e.what());
+    }
 }
 
 // (Re)creates the stream textures and the ALVR stream renderer for the current GL context.
@@ -462,20 +518,32 @@ void startStreamRenderer() {
     ALVR_GL(alvr_start_stream_opengl(config));
 }
 
+// Returns `video[key]` as T, or `fallback` if it is missing or has the wrong type.
+template <typename T> T videoSetting(const json &video, const char *key, T fallback) {
+    try {
+        return video.value(key, fallback);
+    } catch (const json::exception &e) {
+        error("Invalid video.%s setting: %s", key, e.what());
+        return fallback;
+    }
+}
+
 void createDecoder(AlvrCodec codec) {
-    const auto &video = CTX.settings["video"];
+    const json video =
+        CTX.settings.is_object() ? CTX.settings.value("video", json::object()) : json::object();
 
     AlvrDecoderConfig config = {};
     config.codec = codec;
-    config.force_software_decoder = video.value("force_software_decoder", false);
-    config.max_buffering_frames = video.value("max_buffering_frames", 2.0f);
-    config.buffering_history_weight = video.value("buffering_history_weight", 0.9f);
+    config.force_software_decoder = videoSetting(video, "force_software_decoder", false);
+    config.max_buffering_frames = videoSetting(video, "max_buffering_frames", 2.0f);
+    config.buffering_history_weight = videoSetting(video, "buffering_history_weight", 0.9f);
 
     // mediacodec_extra_options: [[key, {"ty": "Int32", "value": "..."}], ...]
     std::vector<std::string> keys;
     std::vector<std::string> stringValues;
     std::vector<AlvrMediacodecOption> options;
-    const auto &extraOptions = video["mediacodec_extra_options"];
+    const json extraOptions =
+        video.is_object() ? video.value("mediacodec_extra_options", json()) : json();
     if (extraOptions.is_array()) {
         keys.reserve(extraOptions.size());
         stringValues.reserve(extraOptions.size());
@@ -629,10 +697,13 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_render
                 auto settings_buffer = std::vector<char>(settings_len);
                 alvr_get_settings_json(&settings_buffer[0]);
 
-                info("Got settings from ALVR Server - %s", &settings_buffer[0]);
-                if (settings_len > 900)   // to workthough logcat buffer limit
-                    info("Got settings from ALVR Server - %s", &settings_buffer[900]);
-                CTX.settings = json::parse(&settings_buffer[0]);
+                infoLong("Got settings from ALVR Server", std::string(&settings_buffer[0]));
+                // Don't throw: a failure here must not leave streaming half set up.
+                CTX.settings = json::parse(&settings_buffer[0], nullptr, false);
+                if (!CTX.settings.is_object()) {
+                    error("Could not parse the server settings, using defaults");
+                    CTX.settings = json::object();
+                }
 
                 // View params are only sent to the server while connected.
                 sendViewParams();
@@ -647,11 +718,13 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_render
                 // Assigning to a still-joinable std::thread calls std::terminate.
                 stopInputThread();
                 CTX.streaming = true;
+                CTX.trackingRunning = true;
                 CTX.inputThread = std::thread(inputThread);
             } else if (event.tag == ALVR_EVENT_STREAMING_STOPPED) {
                 info("ALVR Poll Event: ALVR_EVENT_STREAMING_STOPPED, Waiting for inputThread to "
                      "join...");
                 stopInputThread();
+                CTX.streaming = false;
 
                 alvr_destroy_decoder();
                 CTX.decoderCreated = false;
@@ -710,6 +783,7 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_render
             }
 
             ALVR_GL(alvr_render_stream_opengl(streamHardwareBuffer, streamViewParams));
+            waitForAlvrRendering();
 
             if (streamHardwareBuffer != nullptr) {
                 alvr_report_submit(timestampNs, VSYNC_QUEUE_INTERVAL_NS);
@@ -730,6 +804,7 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_render
                 viewInputs[eye].fov = CTX.fovArr[eye];
             }
             ALVR_GL(alvr_render_lobby_opengl(viewInputs, true));
+            waitForAlvrRendering();
 
             viewsDescs[0].texture = CTX.lobbyTextures[0];
             viewsDescs[1].texture = CTX.lobbyTextures[1];

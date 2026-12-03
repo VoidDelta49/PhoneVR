@@ -48,7 +48,8 @@ android {
     ndkVersion '25.2.9519653' // r25c
     defaultConfig {
         applicationId "viritualisres.phonevr"
-        minSdk 24
+        // The ALVR client core is built for API 26 (cargo-ndk -p 26, ndk crate api-level-26).
+        minSdk 26
         targetSdk 33
         versionCode buildVersionCode()
         versionName buildVersionName()

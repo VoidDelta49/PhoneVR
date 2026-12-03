@@ -29,8 +29,9 @@ void log(AlvrLogLevel level,
                  "():" + format;
 
     int count = vsnprintf(buf, sizeof(buf), format_str.c_str(), args);
-    if (count > (int) sizeof(buf))
-        count = (int) sizeof(buf);
+    // vsnprintf returns the untruncated length; the output itself is cut to sizeof(buf) - 1.
+    if (count >= (int) sizeof(buf))
+        count = (int) sizeof(buf) - 1;
     if (count > 0 && buf[count - 1] == '\n')
         buf[count - 1] = '\0';
 
@@ -73,16 +74,22 @@ static const char *GlErrorString(GLenum error) {
     }
 }
 
+// Logs all pending GL errors. Debug builds abort so errors are noticed during development; release
+// builds keep running, since a GL error (e.g. after the context was lost) is usually recoverable,
+// unlike a crash in the middle of a VR session.
 [[maybe_unused]] static void GLCheckErrors(const char *file, int line) {
     GLenum error = glGetError();
     if (error == GL_NO_ERROR) {
         return;
     }
-    while (error != GL_NO_ERROR) {
+    // Bounded, in case glGetError keeps reporting an error (e.g. without a current context).
+    for (int i = 0; i < 16 && error != GL_NO_ERROR; i++) {
         error("GL error on %s:%d : %s", file, line, GlErrorString(error));
         error = glGetError();
     }
+#ifdef _DEBUG
     abort();
+#endif
 }
 
 #define GL(func)                                                                                   \

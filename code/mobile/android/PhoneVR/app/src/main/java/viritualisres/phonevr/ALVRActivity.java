@@ -146,8 +146,10 @@ public class ALVRActivity extends AppCompatActivity
     protected void onPause() {
         super.onPause();
         Log.d(TAG, "Pausing ALVR Activity");
-        pauseNative();
+        // Stop the render thread first: GLSurfaceView.onPause() blocks until it is paused, so
+        // pauseNative() doesn't race with renderNative().
         glView.onPause();
+        pauseNative();
         bMonitor.stopMonitoring(this);
     }
 
@@ -163,8 +165,9 @@ public class ALVRActivity extends AppCompatActivity
             return;
         }
 
-        glView.onResume();
+        // Resume native state before the render thread starts again (see onPause()).
         resumeNative();
+        glView.onResume();
         bMonitor.startMonitoring(this);
     }
 

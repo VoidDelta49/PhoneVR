@@ -148,11 +148,24 @@ cargo install --locked cargo-ndk --version "^3"; cargo install --locked cbindgen
 cd code/mobile/android/PhoneVR/ALVR && cargo xtask build-client-lib --all-targets --no-stdcpp --release
 ```
 
+## Follow-up fixes (session of 2026-12-03, branch `ccr-e4d60ebd-hyw5l5`)
+
+- `minSdk` 24 → 26: the ALVR client core is built for API 26.
+- ALVR's rendering into the shared textures is fenced before Cardboard samples them.
+- Pause/resume ordering: `glView.onPause()` before `pauseNative()`, `resumeNative()` before
+  `glView.onResume()`; the tracking thread stops on pause (restarted on StreamingStarted).
+- `GL()` only aborts in debug builds.
+- Settings parsing on StreamingStarted no longer throws; invalid values fall back to defaults.
+  The full settings JSON is logged in chunks.
+
+Still compile-checked only (NDK r25c, arm64 and armv7, debug and release defines); no device test.
+
 ## Known risks, most likely first
 
 1. **Shared context on real devices.** This assumes ALVR's EGL display equals GLSurfaceView's
-   (logged as an error if not) and that the driver makes ALVR's rendering visible after the
-   implicit flush on context switch. If you see a black or stale image, look here first.
+   (logged as an error if not). ALVR's rendering is now fenced (`waitForAlvrRendering()`: a
+   `glFenceSync` in ALVR's context, `glWaitSync` in ours) instead of relying on the implicit flush
+   on context switch. If you see a black or stale image, look here first.
 2. **GLSurfaceView teardown** calls `eglTerminate` on pause. The code relies on Android's
    reference-counted EGL display so wgpu's context survives. Test pause and resume.
 3. **Heuristics:** the 50 ms `VSYNC_QUEUE_INTERVAL_NS` is used for the display pose and is
