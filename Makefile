@@ -4,7 +4,6 @@
 format:	
 	find . -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.hpp" -o -name "*.c" \) ! -path "*/lib*" \
 		! -path "*/ALVR/*" 		\
-		! -path "*gvr*" 		\
 		! -path "*cardboard*" 	\
 		! -path "*.cxx*" 		\
 		! -path "*/build/*"		\
@@ -13,7 +12,6 @@ format:
 format-check:
 	find . -type f \( -name "*.cpp" -o -name "*.h" -o -name "*.hpp" -o -name "*.c" \) ! -path "*/lib*" \
 		! -path "*/ALVR/*" 		\
-		! -path "*gvr*" 		\
 		! -path "*cardboard*" 	\
 		! -path "*.cxx*" 		\
 		! -path "*/build/*"		\

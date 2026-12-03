@@ -1,5 +1,5 @@
 <resources>
-    <!-- from https://github.com/googlevr/cardboard/tree/master/hellocardboard-android/src/main/res/values to replace equalivent resources provided by GVR SDK -->
+    <!-- UI resources used by activity_vr.xml, from https://github.com/googlevr/cardboard/tree/master/hellocardboard-android/src/main/res/values -->
     <color name="white_transparent">#4cFFFFFF</color>
     <dimen name="alignment_marker_height">24mm</dimen>
     <dimen name="alignment_marker_thickness">2dip</dimen>

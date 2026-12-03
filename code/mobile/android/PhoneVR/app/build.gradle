@@ -86,30 +86,11 @@ android {
         }
     }
     buildFeatures {
-        buildConfig = true // TODO: Remove BuildConfig, Gradle suggests this usage is inefficient > v8 disabled by default
-        viewBinding true
-    }
-    flavorDimensions "gvr"
-    productFlavors {
-        gvr {
-            dimension "gvr"
-            externalNativeBuild {
-                cmake {
-                    arguments "-D HAVEGVR=true"
-                }
-            }
-        }
-        noGvr {
-            dimension "gvr"
-            versionNameSuffix "-nogvr"
-        }
+        buildConfig = true // Used for VERSION_NAME and CRASH_REPORT_WEBHOOK_URL
     }
     sourceSets {
         main {
             jniLibs.srcDirs = ["libraries/jni", "../ALVR/build/alvr_client_core"]
-        }
-        gvr {
-            jniLibs.srcDirs = ["libraries/jni", "libraries_gvr/jni", "../ALVR/build/alvr_client_core"]
         }
     }
     externalNativeBuild {
@@ -119,14 +100,8 @@ android {
         }
     }
     project.gradle.taskGraph.whenReady {
-        android.productFlavors.all { flavor ->
-            // Capitalize (as Gralde is case-sensitive).
-            def flavorName = flavor.name.substring(0, 1).toUpperCase() + flavor.name.substring(1)
-
-            // At last, configure.
-            "connected${flavorName}DebugAndroidTest" {
-                ignoreFailures = true
-            }
+        "connectedDebugAndroidTest" {
+            ignoreFailures = true
         }
     }
 
@@ -173,7 +148,6 @@ dependencies {
     androidTestImplementation "androidx.test:rules:$androidXTestVersion"
     androidTestUtil "androidx.test.services:test-services:$servicesVersion"
 
-    gvrImplementation 'com.google.vr:sdk-base:1.200.0@aar'
     implementation 'com.google.cardboard.sdk:cardboard-sdk:1.17.0@aar'
     implementation 'io.github.zxing-cpp:android:2.3.0-SNAPSHOT'
     implementation 'com.google.protobuf:protobuf-javalite:3.19.4'
@@ -193,15 +167,6 @@ task extractNdk(type: Copy)  {
         from zipTree("../cardboard/cardboard-sdk.aar")
         into "libraries/"
         include "jni/**/libGfxPluginCardboard.so"
-    }
-    if (file("../gvr-android-sdk-1.200/libraries/sdk-base-1.200.0.aar").exists()) {
-        copy {
-            from zipTree("../gvr-android-sdk-1.200/libraries/sdk-base-1.200.0.aar")
-            into "libraries_gvr/"
-            include "headers/vr/gvr/capi/**/*h"
-            include "jni/**/libgvr_audio.so"
-            include "jni/**/libgvr.so"
-        }
     }
 }
 
