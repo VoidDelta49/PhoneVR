@@ -4,6 +4,8 @@
 #include "alvr_client_core.h"
 #include <GLES3/gl3.h>
 #include <android/log.h>
+#include <cstdarg>
+#include <cstdio>
 #include <string>
 
 #define error(...) log(ALVR_LOG_LEVEL_ERROR, __FILE_NAME__, __LINE__, __func__, __VA_ARGS__)

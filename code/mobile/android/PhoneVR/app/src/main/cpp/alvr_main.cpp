@@ -3,6 +3,7 @@
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <android/log.h>
+#include <atomic>
 #include <deque>
 #include <jni.h>
 #include <map>
@@ -20,7 +21,8 @@ uint64_t HEAD_ID = alvr_path_string_to_id("/user/head");
 // Note: the Cardboard SDK cannot estimate display time and an heuristic is used instead.
 const uint64_t VSYNC_QUEUE_INTERVAL_NS = 50e6;
 const float FLOOR_HEIGHT = 1.5;
-const int MAXIMUM_TRACKING_FRAMES = 360;
+// Number of tracking samples sent to the server per displayed frame.
+const int TRACKING_SAMPLES_PER_FRAME = 3;
 
 struct NativeContext {
     JavaVM *javaVm = nullptr;
@@ -32,12 +34,14 @@ struct NativeContext {
 
     int screenWidth = 0;
     int screenHeight = 0;
+    float refreshRate = 60.f;
 
     bool renderingParamsChanged = true;
     bool glContextRecreated = false;
 
     bool running = false;
-    bool streaming = false;
+    // Written by the render thread, read by inputThread.
+    std::atomic<bool> streaming{false};
     std::thread inputThread;
 
     // Une one texture per eye, no need for swapchains.
@@ -48,12 +52,6 @@ struct NativeContext {
     AlvrFov fovArr[2] = {};
     AlvrViewParams viewParams[2] = {};
     AlvrDeviceMotion deviceMotion = {};
-
-    NativeContext() {
-        memset(&fovArr, 0, (sizeof(fovArr)) / sizeof(int));
-        memset(&viewParams, 0, (sizeof(viewParams)) / sizeof(int));
-        memset(&deviceMotion, 0, (sizeof(deviceMotion)) / sizeof(int));
-    }
 };
 
 NativeContext CTX = {};
@@ -141,6 +139,9 @@ void updateViewConfigs(uint64_t targetTimestampNs = 0) {
 
 void inputThread() {
     auto deadline = std::chrono::steady_clock::now();
+    const float refreshRate = CTX.refreshRate > 0.f ? CTX.refreshRate : 60.f;
+    const auto interval =
+        std::chrono::nanoseconds((uint64_t) (1e9 / refreshRate / TRACKING_SAMPLES_PER_FRAME));
 
     info("inputThread: thread staring...");
     while (CTX.streaming) {
@@ -151,7 +152,7 @@ void inputThread() {
         alvr_send_tracking(
             targetTimestampNs, CTX.viewParams, &CTX.deviceMotion, 1, nullptr, nullptr);
 
-        deadline += std::chrono::nanoseconds((uint64_t) (1e9 / 60.f / 3));
+        deadline += interval;
         std::this_thread::sleep_until(deadline);
     }
 }
@@ -164,6 +165,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
 extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_initializeNative(
     JNIEnv *env, jobject obj, jint screenWidth, jint screenHeight, jfloat refreshRate) {
     CTX.javaContext = env->NewGlobalRef(obj);
+    CTX.refreshRate = refreshRate;
 
     uint32_t viewWidth = std::max(screenWidth, screenHeight) / 2;
     uint32_t viewHeight = std::min(screenWidth, screenHeight);
@@ -178,8 +180,9 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_initia
     caps.external_decoder = false;
     caps.refresh_rates = refreshRatesBuffer;
     caps.refresh_rates_count = 1;
-    caps.foveated_encoding =
-        true;   // By default disable FFE (can be force-enabled by Server Settings
+    // Advertise support for foveated encoding; whether it is actually used is decided by the
+    // server settings (see ALVR_EVENT_STREAMING_STARTED handling in renderNative).
+    caps.foveated_encoding = true;
     caps.encoder_high_profile = true;
     caps.encoder_10_bits = true;
     caps.encoder_av1 = true;
@@ -190,8 +193,18 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_initia
     CTX.headTracker = CardboardHeadTracker_create();
 }
 
-extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_destroyNative(JNIEnv *,
+void stopInputThread() {
+    CTX.streaming = false;
+    if (CTX.inputThread.joinable()) {
+        CTX.inputThread.join();
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_destroyNative(JNIEnv *env,
                                                                                         jobject) {
+    // A joinable std::thread must not be destroyed, so make sure the input thread has exited.
+    stopInputThread();
+
     alvr_destroy_opengl();
     alvr_destroy();
 
@@ -201,6 +214,11 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_destro
     CTX.lensDistortion = nullptr;
     CardboardDistortionRenderer_destroy(CTX.distortionRenderer);
     CTX.distortionRenderer = nullptr;
+
+    if (CTX.javaContext) {
+        env->DeleteGlobalRef(CTX.javaContext);
+        CTX.javaContext = nullptr;
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_resumeNative(JNIEnv *,
@@ -263,6 +281,7 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_render
             CardboardQrCode_getSavedDeviceParams(&buffer, &size);
 
             if (size == 0) {
+                CardboardQrCode_destroy(buffer);
                 return;
             }
 
@@ -276,7 +295,7 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_render
                 CardboardLensDistortion_create(buffer, size, CTX.screenWidth, CTX.screenHeight);
 
             CardboardQrCode_destroy(buffer);
-            *buffer = 0;
+            buffer = nullptr;
 
             if (CTX.distortionRenderer) {
                 CardboardDistortionRenderer_destroy(CTX.distortionRenderer);
@@ -314,10 +333,10 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_render
         }
 
         if (CTX.renderingParamsChanged || CTX.glContextRecreated) {
-            info("Rebuilding, binding textures, Resuming ALVR since glContextRecreated %b, "
-                 "renderingParamsChanged %b",
-                 CTX.renderingParamsChanged,
-                 CTX.glContextRecreated);
+            info("Rebuilding, binding textures, Resuming ALVR since glContextRecreated %d, "
+                 "renderingParamsChanged %d",
+                 (int) CTX.glContextRecreated,
+                 (int) CTX.renderingParamsChanged);
             GL(glGenTextures(2, CTX.lobbyTextures));
 
             for (auto &lobbyTexture : CTX.lobbyTextures) {
@@ -440,7 +459,7 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_render
                     error("settings_json doesn't have a video key");
 
                 info("Settings for foveation:");
-                info("render_config.enable_foveation: %b", render_config.enable_foveation);
+                info("render_config.enable_foveation: %d", (int) render_config.enable_foveation);
                 info("render_config.foveation_center_size_x: %f",
                      render_config.foveation_center_size_x);
                 info("render_config.foveation_center_size_y: %f",
@@ -459,14 +478,15 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_render
                 info("ALVR Poll Event: ALVR_EVENT_STREAMING_STARTED, opengl stream started and "
                      "input "
                      "Thread started...");
+                // Assigning to a still-joinable std::thread calls std::terminate.
+                stopInputThread();
                 CTX.streaming = true;
                 CTX.inputThread = std::thread(inputThread);
 
             } else if (event.tag == ALVR_EVENT_STREAMING_STOPPED) {
                 info("ALVR Poll Event: ALVR_EVENT_STREAMING_STOPPED, Waiting for inputThread to "
                      "join...");
-                CTX.streaming = false;
-                CTX.inputThread.join();
+                stopInputThread();
 
                 GL(glDeleteTextures(2, CTX.streamTextures));
                 info("ALVR Poll Event: ALVR_EVENT_STREAMING_STOPPED, Stream stopped deleted "
@@ -531,9 +551,7 @@ extern "C" JNIEXPORT void JNICALL Java_viritualisres_phonevr_ALVRActivity_render
                                                        &viewsDescs[0],
                                                        &viewsDescs[1]);
     } catch (const json::exception &e) {
-        error(std::string(std::string(__FUNCTION__) + std::string(__FILE_NAME__) +
-                          std::string(e.what()))
-                  .c_str());
+        error("json exception: %s", e.what());
     }
 }
 
