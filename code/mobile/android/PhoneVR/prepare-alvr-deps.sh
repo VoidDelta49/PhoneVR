@@ -4,19 +4,11 @@ rustup target add \
     x86_64-linux-android \
     i686-linux-android
 
-# # Download ALVR source
-# rm -r "ALVR"
-# curl -sLS "https://github.com/alvr-org/ALVR/archive/refs/heads/master.zip" > download.zip
-# # curl -sLS "https://github.com/ShootingKing-AM/ALVR/archive/refs/heads/phonevr.zip" > download.zip
-# unzip download.zip
-# rm download.zip
-# mv ALVR-master ALVR
-# # mv ALVR-phonevr ALVR
-
-pushd ALVR
-cargo update
-cargo xtask prepare-deps --platform android $@
-popd
+# Tools needed by `cargo xtask build-client-lib`. ALVR's own `prepare-deps --platform android`
+# also builds cargo-apk and downloads OpenXR loaders, which PhoneVR does not need.
+# cargo-ndk 4 changed the meaning of `-p`, which ALVR v20.14 uses for the Android platform level.
+cargo install --locked cargo-ndk --version "^3"
+cargo install --locked cbindgen
 
 rm -r cardboard
 

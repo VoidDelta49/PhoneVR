@@ -41,8 +41,9 @@ PhoneVR(PVR) is an ALVR client for phones: the PC side runs the [ALVR](https://g
 > **Note:** The legacy PhoneVR server (Windows SteamVR driver) and the Google VR (GVR) based app variant have been removed from this fork. Use the ALVR streamer instead; it offers hardware encoding, a GUI and an installer, and much lower latency.
 
 ### Desktop (ALVR Streamer)
-* Currently only **[ALVR v20.8.0](https://github.com/alvr-org/ALVR/releases/tag/v20.8.0)** (latest stable) is supported by PhoneVR.
+* Currently only **[ALVR v20.14.1](https://github.com/alvr-org/ALVR/releases/tag/v20.14.1)** (latest stable) is supported by this build of PhoneVR. The phone app and the streamer versions must match.
   * Older version
+    - Upstream PhoneVR (`master`) and earlier builds of this fork -> ALVR v20.8.0
     - PhoneVR v1.4.0-beta -> ALVR v20.7.1
     - PhoneVR v1.3.0-beta -> ALVR v20.6.1
     - PhoneVR v1.2.0-beta -> ALVR v20.5.0

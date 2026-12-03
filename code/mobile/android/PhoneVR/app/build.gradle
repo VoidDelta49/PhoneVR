@@ -164,7 +164,9 @@ def extractNdk = tasks.register('extractNdk', Copy) {
 def buildClientLib = tasks.register('buildClientLib', Exec) {
     description = 'Builds the ALVR client core library with cargo.'
     workingDir rootProject.file('ALVR')
-    commandLine(['cargo', 'xtask', 'build-client-lib', '--no-stdcpp'] + (isDebugOnlyBuild ? [] : ['--release']))
+    // --all-targets: since ALVR v20.9 only arm64-v8a is built by default; PhoneVR also ships
+    // armeabi-v7a and the x86/x86_64 builds used by the emulator tests.
+    commandLine(['cargo', 'xtask', 'build-client-lib', '--all-targets', '--no-stdcpp'] + (isDebugOnlyBuild ? [] : ['--release']))
 }
 
 tasks.register('deleteNdk', Delete) {
