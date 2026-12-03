@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Start screen (activity_init.xml) -->
+    <dimen name="init_screen_padding">24dp</dimen>
+    <dimen name="init_content_max_width">420dp</dimen>
+    <dimen name="init_logo_size">64dp</dimen>
+    <dimen name="init_alvr_icon_size">48dp</dimen>
+    <dimen name="init_button_min_height">64dp</dimen>
+    <dimen name="init_section_spacing">24dp</dimen>
+</resources>

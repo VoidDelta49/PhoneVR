@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared by the portrait and landscape start screen layouts. -->
+    <style name="InitTitle">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textAppearance">@style/TextAppearance.AppCompat.Title</item>
+    </style>
+
+    <style name="InitBody">
+        <item name="android:textAppearance">@style/TextAppearance.AppCompat.Body1</item>
+        <item name="android:lineSpacingMultiplier">1.15</item>
+        <item name="android:textAlignment">viewStart</item>
+    </style>
+
+    <style name="InitStartButton" parent="Widget.AppCompat.Button.Colored">
+        <item name="android:minHeight">@dimen/init_button_min_height</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <!-- Colored buttons use colorAccent; use the app's primary color for the start button. -->
+    <style name="ThemeOverlay.PhoneVR.StartButton" parent="">
+        <item name="colorAccent">@color/colorPrimary</item>
+    </style>
+</resources>
