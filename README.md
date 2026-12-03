@@ -27,6 +27,7 @@ Use Steam VR-enabled applications with your phone as VR HMD (*Head-mounted displ
 * [Installation](#installation)
 * [Advanced Configuration](#advanced-configuration)
 * [Development](#development)
+* [AI-Assisted Development](#ai-assisted-development)
 * [Troubleshooting](#troubleshooting)
 * [Issue / Bug Reporting](#issue--bug-reporting)
 
@@ -168,6 +169,15 @@ This Project is presently under testing. But, pull requests are welcome.
   * Repo enforces clang-format v16.0.0 (.clang-format) for C/C++ and spotless (.editorconfig, google-java-format, ktfmt) for Java/Kotlin files
   * To autofix clang-format'ing issues devs can use `make format`
   * To autofix spotless format issues devs can goto PhoneVR android project folder and use `./gradlew spotlessApply` or use [spotless-gradle](https://plugins.jetbrains.com/plugin/18321-spotless-gradle) plugin for AndroidStudio/IDEs
+
+## AI-Assisted Development
+Upcoming changes to this fork will be made with the help of [Claude Code](https://claude.com/claude-code), Anthropic's AI coding assistant. Planned work includes:
+* Security and privacy fixes (crash reporting, analytics, unneeded permissions)
+* Bug fixes in the ALVR native client
+* Removal of legacy/deprecated code (e.g. the archived Google VR SDK path)
+* Gradle, dependency and CI workflow updates
+
+Every AI-assisted change is reviewed by a maintainer before it is merged. Commits made with Claude's help carry a `Co-Authored-By: Claude` trailer, so you can tell them apart in the git history.
 
 ## Troubleshooting  
 * Android App doesn’t connect to Windows Steam VR even after opening Phone App first and then SteamVR on windows
