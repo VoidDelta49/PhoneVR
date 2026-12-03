@@ -8,7 +8,6 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.ext.junit.rules.activityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.rule.GrantPermissionRule
 import java.io.IOException
 import java.lang.Thread.sleep
 import org.junit.Rule
@@ -28,14 +27,6 @@ import viritualisres.phonevr.utils.PVRInstrumentationBase
  */
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest : PVRInstrumentationBase() {
-
-    @get:Rule
-    var perms1: GrantPermissionRule =
-        GrantPermissionRule.grant(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-
-    @get:Rule
-    var perms2: GrantPermissionRule =
-        GrantPermissionRule.grant(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
 
     @get:Rule var nameRule = TestName()
 

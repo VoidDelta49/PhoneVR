@@ -39,10 +39,6 @@ class ALVRActivityTest : PVRInstrumentationBase() {
     private val TAG: String? = javaClass.simpleName
 
     @get:Rule
-    var perms2: GrantPermissionRule =
-        GrantPermissionRule.grant(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-
-    @get:Rule
     var perms8: GrantPermissionRule =
         GrantPermissionRule.grant(android.Manifest.permission.RECORD_AUDIO)
 

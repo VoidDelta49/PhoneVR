@@ -11,6 +11,8 @@ import org.acra.annotation.AcraDialog;
 import org.acra.config.CoreConfigurationBuilder;
 import org.acra.data.StringFormat;
 
+// Only fields needed to diagnose a crash are collected. Identifiers (DEVICE_ID, INSTALLATION_ID),
+// system/secure settings, shared preferences, logs and the user's email are deliberately excluded.
 @AcraCore(
         buildConfigClass = BuildConfig.class,
         reportFormat = StringFormat.JSON,
@@ -18,64 +20,46 @@ import org.acra.data.StringFormat;
             ANDROID_VERSION,
             APP_VERSION_CODE,
             APP_VERSION_NAME,
-            // APPLICATION_LOG,
             AVAILABLE_MEM_SIZE,
+            TOTAL_MEM_SIZE,
             BRAND,
+            PHONE_MODEL,
+            PRODUCT,
             BUILD,
             BUILD_CONFIG,
             CRASH_CONFIGURATION,
-            CUSTOM_DATA,
-            DEVICE_FEATURES,
-            DEVICE_ID,
-            DISPLAY,
-            DROPBOX,
-            ENVIRONMENT,
-            EVENTSLOG,
-            FILE_PATH,
             INITIAL_CONFIGURATION,
-            INSTALLATION_ID,
-            IS_SILENT,
-            LOGCAT,
+            DISPLAY,
+            DEVICE_FEATURES,
             MEDIA_CODEC_LIST,
-            PACKAGE_NAME,
-            PHONE_MODEL,
-            PRODUCT,
-            RADIOLOG,
+            IS_SILENT,
             REPORT_ID,
-            SETTINGS_GLOBAL,
-            SETTINGS_SECURE,
-            SETTINGS_SYSTEM,
-            SHARED_PREFERENCES,
             STACK_TRACE,
             STACK_TRACE_HASH,
             THREAD_DETAILS,
-            TOTAL_MEM_SIZE,
             USER_APP_START_DATE,
-            USER_COMMENT,
             USER_CRASH_DATE,
-            USER_EMAIL
+            USER_COMMENT
         },
         reportSenderFactoryClasses = DiscordReportSenderFactory.class)
-
-// @AcraMailSender(mailTo = "phonevr.crash@gmail.com")
 @AcraDialog(reportDialogClass = ErrorReportingDialog.class)
 public class ErrorReporting extends Application {
+
+    static boolean isCrashReportingConfigured() {
+        return !BuildConfig.CRASH_REPORT_WEBHOOK_URL.isEmpty();
+    }
+
     @Override
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
+
+        // Without a configured endpoint there is nowhere to send reports, so don't install ACRA.
+        if (!isCrashReportingConfigured()) {
+            return;
+        }
+
         CoreConfigurationBuilder builder =
                 new CoreConfigurationBuilder(this).setBuildConfigClass(BuildConfig.class);
-
-        /*SimpleDateFormat sdf = new SimpleDateFormat("dd-MM-yyyy HH:mm:ss", Locale.getDefault());
-        String currentDateandTime = sdf.format(new Date());
-
-        builder.getPluginConfigurationBuilder(MailSenderConfigurationBuilder.class)
-                .setReportAsFile(true)
-                .setSubject("Crash report on " + currentDateandTime)
-                .setBody("Hello PVR Team, I faced a new Crash...")
-                .setReportFileName("phonevrcrash.staketrace")
-                .setEnabled(true);*/
-
         ACRA.init(this, builder);
     }
 }

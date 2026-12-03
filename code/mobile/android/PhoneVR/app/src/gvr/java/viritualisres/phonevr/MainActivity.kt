@@ -1,10 +1,8 @@
 /* (C)2023 */
 package viritualisres.phonevr
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment.*
@@ -17,8 +15,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 
 class MainActivity : AppCompatActivity() {
-
-    private val REQUEST_CODE: Int = 52142
 
     override fun onCreate(savedInstanceState: Bundle?) {
 
@@ -44,18 +40,6 @@ class MainActivity : AppCompatActivity() {
 
         val toolbar: Toolbar = findViewById(R.id.toolbar)
         setSupportActionBar(toolbar)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            when (PackageManager.PERMISSION_DENIED) {
-                checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) -> {
-                    requestPermissions(
-                        arrayOf(
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                            Manifest.permission.READ_EXTERNAL_STORAGE),
-                        REQUEST_CODE)
-                }
-            }
-        }
 
         val VersionTV: TextView = findViewById<TextView>(R.id.tViewVersion)
         VersionTV.text = "PhoneVR v" + BuildConfig.VERSION_NAME
@@ -94,32 +78,6 @@ class MainActivity : AppCompatActivity() {
     private fun isExternalStorageAvailable(): Boolean {
         val extStorageState: String = getExternalStorageState()
         return MEDIA_MOUNTED == extStorageState
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<String>,
-        grantResults: IntArray
-    ) {
-        when (requestCode) {
-            REQUEST_CODE -> {
-                if ((grantResults.isEmpty() ||
-                    grantResults[0] != PackageManager.PERMISSION_GRANTED) ||
-                    grantResults[1] != PackageManager.PERMISSION_GRANTED) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        requestPermissions(
-                            arrayOf(
-                                Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                                Manifest.permission.READ_EXTERNAL_STORAGE),
-                            REQUEST_CODE)
-                    }
-                } else setExtDirinJNI()
-                return
-            }
-            else -> {
-                // Ignore all other requests.
-            }
-        }
     }
 
     override fun onResume() {

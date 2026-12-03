@@ -215,6 +215,8 @@ jobs:
         env:
           Key: ${{ secrets.KEY }}
           Store: ${{ secrets.STORE }}
+          # Optional: crash reporting is disabled in the APK when this secret is not set
+          PVR_CRASH_WEBHOOK_URL: ${{ secrets.PVR_CRASH_WEBHOOK_URL }}
         run:  |
           cd code/mobile/android/PhoneVR
           ./gradlew :${{ env.MAIN_PROJECT_MODULE }}:assembleRelease --warning-mode=all --stacktrace -Dorg.gradle.java.home=${{env.JAVA_HOME}}

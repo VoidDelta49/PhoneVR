@@ -17,6 +17,6 @@ public class DiscordReportSenderFactory implements ReportSenderFactory {
 
     @Override
     public boolean enabled(@NotNull CoreConfiguration coreConfig) {
-        return true;
+        return ErrorReporting.isCrashReportingConfigured();
     }
 }

@@ -3,7 +3,6 @@ import com.android.build.gradle.internal.dsl.PackagingOptions
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 apply plugin: 'com.android.application'
-apply plugin: 'com.google.gms.google-services'
 apply from: '../versioning.gradle'
 apply plugin: "com.diffplug.spotless"
 
@@ -12,6 +11,12 @@ def keystoreProperties = new Properties()
 keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 
 def defaultALVRFlavour = "--release"
+
+// Optional crash-report endpoint (e.g. a Discord webhook), supplied at build time via the
+// PVR_CRASH_WEBHOOK_URL environment variable or the pvrCrashWebhookUrl Gradle property.
+// Crash reporting is disabled when it is empty. Never commit the URL to the repository; note that
+// any value baked into an APK can be extracted from it.
+def crashWebhookUrl = System.getenv("PVR_CRASH_WEBHOOK_URL") ?: (project.findProperty("pvrCrashWebhookUrl") ?: "")
 
 android {
     signingConfigs {
@@ -43,6 +48,9 @@ android {
         targetSdkVersion 33
         versionCode buildVersionCode()
         versionName buildVersionName()
+
+        buildConfigField "String", "CRASH_REPORT_WEBHOOK_URL",
+                "\"" + crashWebhookUrl.toString().replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments useTestStorageService: 'true'
@@ -175,11 +183,7 @@ dependencies {
     implementation 'androidx.camera:camera-camera2:1.3.4'
 
     def acraVersion = '5.7.0'
-    implementation "ch.acra:acra-mail:$acraVersion"
     implementation "ch.acra:acra-dialog:$acraVersion"
-
-    implementation platform('com.google.firebase:firebase-bom:26.0.0')
-    implementation 'com.google.firebase:firebase-analytics-ktx'
 }
 
 // The dependencies for NDK builds live inside the .aar files so they need to
