@@ -178,14 +178,14 @@ tasks.register('deleteNdk', Delete) {
 
 spotless {
     java {
-        target '**/*.java'
+        target 'src/**/*.java'
         formatAnnotations()
         removeUnusedImports()
         googleJavaFormat().aosp().reflowLongStrings()
         licenseHeader '/* (C)$YEAR */'
     }
     kotlin {
-        target '**/*.kt'
+        target 'src/**/*.kt'
         ktfmt().dropboxStyle()
         licenseHeader '/* (C)$YEAR */'
     }
